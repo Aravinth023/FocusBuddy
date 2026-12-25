@@ -1,10 +1,4 @@
-/**
- * Represents one application that FocusBuddy is monitoring for usage limits.
- *
- * Time is tracked in whole seconds. currentUsageSeconds only increases while
- * the process is the active/foreground Windows application -- simply being open
- * in the background does not consume the limit.
- */
+
 public class AppInfo {
 
     private String appName;

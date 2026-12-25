@@ -2,6 +2,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -10,6 +11,7 @@ import java.util.Properties;
 /**
  * Tracks productivity statistics, session counters, and per-app usage,
  * persisting them to data/stats.properties.
+ * Daily stats reset automatically when the date changes.
  */
 public class StatsManager {
 
@@ -22,6 +24,7 @@ public class StatsManager {
     private int appsBlockedCount = 0;
     private long longestFocusSessionSeconds = 0;
     private long currentSessionFocusSeconds = 0;
+    private String lastDate = "";
 
     // Map: processName (lowercase) -> cumulative usage in seconds
     private final Map<String, Long> appUsageMap = new HashMap<>();
@@ -101,9 +104,25 @@ public class StatsManager {
                     appUsageMap.put(proc, sec);
                 }
             }
+
+            // New day -> reset today's stats
+            lastDate = props.getProperty("lastDate", "");
+            if (!LocalDate.now().toString().equals(lastDate)) {
+                resetDaily();
+            }
         } catch (Exception e) {
             System.err.println("FocusBuddy: Could not load stats - " + e.getMessage());
         }
+    }
+
+    private void resetDaily() {
+        todayFocusTimeSeconds = 0;
+        completedWorkSessions = 0;
+        totalTrackedAppUsageSeconds = 0;
+        distractingAppUsageSeconds = 0;
+        appsBlockedCount = 0;
+        currentSessionFocusSeconds = 0;
+        appUsageMap.clear();
     }
 
     public synchronized void save() {
@@ -119,6 +138,7 @@ public class StatsManager {
         props.setProperty("distractingAppUsageSeconds", String.valueOf(distractingAppUsageSeconds));
         props.setProperty("appsBlockedCount", String.valueOf(appsBlockedCount));
         props.setProperty("longestFocusSessionSeconds", String.valueOf(longestFocusSessionSeconds));
+        props.setProperty("lastDate", LocalDate.now().toString());
 
         for (Map.Entry<String, Long> entry : appUsageMap.entrySet()) {
             props.setProperty("app." + entry.getKey(), String.valueOf(entry.getValue()));

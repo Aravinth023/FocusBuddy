@@ -32,6 +32,12 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import com.focusbuddy.voice.NetworkChecker;
+import com.focusbuddy.voice.VoiceAssistantCoordinator;
+import com.focusbuddy.voice.VoiceConfigManager;
+import com.focusbuddy.voice.VoiceHostBridge;
+import com.focusbuddy.voice.VoiceSettingsPanel;
+import com.focusbuddy.voice.VoiceState;
 
 /**
  * Modern dark-themed dashboard with pink accents matching the desktop cat companion.
@@ -43,6 +49,7 @@ import javax.swing.table.DefaultTableModel;
  *   - Daily statistics
  *   - Monitored apps overview
  *   - Manage Apps, Statistics, and Settings dialogs
+ *   - Notification muting for selected apps during WORK sessions
  */
 public class FocusBuddyUI extends JFrame {
 
@@ -53,6 +60,10 @@ public class FocusBuddyUI extends JFrame {
     private final CatAnimation catAnimation;
     private final SettingsManager settingsManager;
     private final StatsManager statsManager;
+    private final NotificationGuard notificationGuard = new NotificationGuard();
+    private final VoiceConfigManager voiceConfigManager = new VoiceConfigManager();
+    private final NetworkChecker networkChecker = new NetworkChecker();
+    private final VoiceAssistantCoordinator voiceCoordinator;
 
     private boolean kickInProgress = false;
     private Point dragOrigin;
@@ -102,6 +113,12 @@ public class FocusBuddyUI extends JFrame {
         initFrame();
         buildUI();
         wireListeners();
+        this.voiceCoordinator = new VoiceAssistantCoordinator(
+                createVoiceHostBridge(),
+                voiceConfigManager,
+                networkChecker
+        );
+        this.networkChecker.startMonitoring(online -> SwingUtilities.invokeLater(() -> applyVoiceConnectivityState(online)));
     }
 
     private void initFrame() {
@@ -231,10 +248,10 @@ public class FocusBuddyUI extends JFrame {
         timerControls.add(skipButton);
         main.add(timerControls);
 
-        startButton.addActionListener(e -> pomodoroManager.start());
-        pauseButton.addActionListener(e -> pomodoroManager.pause());
-        resetButton.addActionListener(e -> pomodoroManager.reset());
-        skipButton.addActionListener(e -> pomodoroManager.skip());
+        startButton.addActionListener(e -> { pomodoroManager.start(); syncNotificationGuard(); });
+        pauseButton.addActionListener(e -> { pomodoroManager.pause(); syncNotificationGuard(); });
+        resetButton.addActionListener(e -> { pomodoroManager.reset(); syncNotificationGuard(); });
+        skipButton.addActionListener(e -> { pomodoroManager.skip(); syncNotificationGuard(); });
 
         main.add(Box.createVerticalStrut(12));
 
@@ -348,11 +365,28 @@ public class FocusBuddyUI extends JFrame {
         return l;
     }
 
+    /**
+     * Mutes selected apps' notifications only while Focus Mode is ON and a WORK
+     * session is running. In every other case (pause, break, reset, focus mode off)
+     * notifications are restored.
+     */
+    private void syncNotificationGuard() {
+        boolean shouldMute = settingsManager.isFocusMode()
+                && pomodoroManager.isRunning()
+                && pomodoroManager.getState() == FocusState.WORK;
+        if (shouldMute) {
+            notificationGuard.mute();
+        } else {
+            notificationGuard.restore();
+        }
+    }
+
     private void toggleFocusMode() {
         boolean newState = !settingsManager.isFocusMode();
         settingsManager.setFocusMode(newState);
         settingsManager.save();
         updateFocusModeUI();
+        syncNotificationGuard();
     }
 
     private void updateFocusModeUI() {
@@ -428,6 +462,7 @@ public class FocusBuddyUI extends JFrame {
 
             @Override
             public void onStateChanged(FocusState newState, int sessionNumber) {
+                syncNotificationGuard();
                 stateLabel.setText(newState.toString().replace('_', ' '));
                 if (newState == FocusState.WORK && settingsManager.isAutoFocus()) {
                     catAnimation.setState(CatState.HAPPY);
@@ -459,7 +494,15 @@ public class FocusBuddyUI extends JFrame {
             }
         });
 
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(event -> {
+            catAnimation.notifyUserActivity();
+        }, java.awt.AWTEvent.KEY_EVENT_MASK | java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
+
         processMonitor.setListener((foregroundProcessName, runningProcessNames) -> {
+            if (foregroundProcessName != null) {
+                catAnimation.notifyUserActivity();
+            }
+
             boolean focusModeActive = settingsManager.isFocusMode();
             FocusState currentState = pomodoroManager.getState();
             boolean shouldTrack = focusModeActive && (currentState == FocusState.WORK || settingsManager.isEnforceLimitsDuringBreaks());
@@ -578,6 +621,8 @@ public class FocusBuddyUI extends JFrame {
     private void confirmExit() {
         int result = JOptionPane.showConfirmDialog(this, "Exit FocusBuddy?", "Confirm Exit", JOptionPane.YES_NO_OPTION);
         if (result == JOptionPane.YES_OPTION) {
+            networkChecker.stop();
+            voiceCoordinator.shutdown();
             pomodoroManager.pause();
             processMonitor.stop();
             catAnimation.stop();
@@ -854,7 +899,7 @@ public class FocusBuddyUI extends JFrame {
 
     private void showSettingsDialog() {
         JDialog dialog = new JDialog(this, "Settings", true);
-        dialog.setSize(440, 520);
+        dialog.setSize(580, 560);
         dialog.setLocationRelativeTo(this);
         dialog.setLayout(new BorderLayout());
         styleDialog(dialog);
@@ -926,6 +971,37 @@ public class FocusBuddyUI extends JFrame {
         }
         tabs.addTab("Cat Companion", catTab);
 
+        // Notifications Tab
+        JPanel notifTab = new JPanel(new BorderLayout(0, 8));
+        notifTab.setBackground(BG_DARK);
+        notifTab.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        notifTab.add(dialogLabel("Mute these apps during WORK sessions:"), BorderLayout.NORTH);
+
+        JPanel appList = new JPanel();
+        appList.setLayout(new BoxLayout(appList, BoxLayout.Y_AXIS));
+        appList.setBackground(PANEL_DARK);
+        java.util.List<JCheckBox> notifBoxes = new java.util.ArrayList<>();
+        for (String id : NotificationGuard.listApps()) {
+            JCheckBox cb = new JCheckBox(id, notificationGuard.getSelected().contains(id));
+            styleCheckBox(cb);
+            notifBoxes.add(cb);
+            appList.add(cb);
+        }
+        JScrollPane notifScroll = new JScrollPane(appList);
+        styleScrollPane(notifScroll);
+        notifTab.add(notifScroll, BorderLayout.CENTER);
+        notifTab.add(dialogLabel("Banking / payment apps are protected and never muted."), BorderLayout.SOUTH);
+        tabs.addTab("Notifications", notifTab);
+
+        // Voice AI Tab
+        VoiceSettingsPanel voiceTab = new VoiceSettingsPanel(
+                this,
+                voiceConfigManager,
+                networkChecker,
+                this::applyVoiceConnectivityState
+        );
+        tabs.addTab("Voice AI", voiceTab);
+
         dialog.add(tabs, BorderLayout.CENTER);
 
         JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 8));
@@ -977,6 +1053,7 @@ public class FocusBuddyUI extends JFrame {
             appTracker.setWarningThresholdSeconds(threshold);
 
             catAnimation.setAlwaysOnTop(alwaysOnTopBox.isSelected());
+            voiceCoordinator.syncAlwaysOnTop(alwaysOnTopBox.isSelected());
             catAnimation.setMovementEnabled(movementBox.isSelected());
             catAnimation.setAnimationsEnabled(enableAnimBox.isSelected());
             catAnimation.setReducedAnimation(reduceAnimBox.isSelected());
@@ -985,6 +1062,18 @@ public class FocusBuddyUI extends JFrame {
             } else {
                 catAnimation.hide();
             }
+
+            // Notification guard: save selected apps and re-apply
+            java.util.Set<String> chosen = new java.util.LinkedHashSet<>();
+            for (JCheckBox cb : notifBoxes) {
+                if (cb.isSelected()) {
+                    chosen.add(cb.getText());
+                }
+            }
+            notificationGuard.setSelected(chosen);
+            syncNotificationGuard();
+
+            voiceTab.saveTo(voiceConfigManager);
 
             dialog.dispose();
         });
@@ -999,5 +1088,78 @@ public class FocusBuddyUI extends JFrame {
         sessionLabel.setText("Session " + pomodoroManager.getSessionNumber());
         updateFocusModeUI();
         refreshMonitoredAppsTable();
+    }
+
+    private void applyVoiceConnectivityState(boolean online) {
+        voiceCoordinator.applyConnectivityState(online);
+    }
+
+    private VoiceHostBridge createVoiceHostBridge() {
+        return new VoiceHostBridge() {
+            @Override
+            public void startPomodoro() {
+                SwingUtilities.invokeLater(() -> {
+                    pomodoroManager.start();
+                    syncNotificationGuard();
+                });
+            }
+
+            @Override
+            public void stopPomodoro() {
+                SwingUtilities.invokeLater(() -> {
+                    pomodoroManager.pause();
+                    syncNotificationGuard();
+                });
+            }
+
+            @Override
+            public boolean isPomodoroRunning() {
+                return pomodoroManager.isRunning();
+            }
+
+            @Override
+            public void setCatVoiceState(VoiceState state, String bubbleText) {
+                SwingUtilities.invokeLater(() -> {
+                    CatState target;
+                    switch (state) {
+                        case LISTENING:
+                            target = CatState.LISTENING;
+                            break;
+                        case THINKING:
+                            target = CatState.THINK;
+                            break;
+                        case SPEAKING:
+                            target = CatState.SPEAKING;
+                            break;
+                        case ERROR:
+                        case IDLE:
+                        default:
+                            target = (pomodoroManager.isRunning()
+                                    && pomodoroManager.getState() == FocusState.WORK
+                                    && settingsManager.isAutoFocus())
+                                    ? CatState.TYPE
+                                    : CatState.IDLE;
+                            break;
+                    }
+                    catAnimation.setState(target);
+                    catAnimation.setBubbleText(bubbleText);
+                });
+            }
+
+            @Override
+            public java.awt.Window getCatWindow() {
+                return catAnimation.getWindowComponent();
+            }
+
+            @Override
+            public Frame getOwnerFrame() {
+                return FocusBuddyUI.this;
+            }
+
+            @Override
+            public boolean isCatAlwaysOnTop() {
+                return settingsManager.isAlwaysOnTop();
+            }
+        };
     }
 }

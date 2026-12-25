@@ -10,23 +10,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Owns the list of monitored applications: add, remove, update, enable/disable,
- * validation, persistence (data/apps.txt), and protection of critical system processes.
- *
- * All public methods are synchronized because this list is accessed both from
- * the Swing EDT (UI) and the background monitoring thread.
- */
 public class AppManager {
 
     private static final String STORAGE_PATH = "data/apps.txt";
 
     private final List<AppInfo> apps = new ArrayList<>();
 
-    /**
-     * Processes that FocusBuddy will never allow the user to monitor or terminate,
-     * including FocusBuddy itself and core Windows system processes.
-     */
+
     private static final Set<String> PROTECTED_PROCESSES = new HashSet<>(Arrays.asList(
             "focusbuddy.exe", "java.exe", "javaw.exe",
             "system", "system.exe", "system idle process", "registry",

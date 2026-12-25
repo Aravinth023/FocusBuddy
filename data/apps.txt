@@ -1,6 +1,10 @@
 # FocusBuddy Monitored Applications
 # Format: AppName|ProcessName|TimeLimitSeconds|CurrentUsageSeconds|Enabled|Blocked|WarningShown
-Google Chrome|chrome.exe|60|0|true|false|false
+Google Chrome|chrome.exe|60|61|true|true|true
 Microsoft Edge|msedge.exe|1800|0|true|false|false
-Discord|discord.exe|2700|0|true|false|false
-WhatsApp|whatsapp.exe|1200|0|true|false|false
+Claude|claude.exe|1800|800|true|false|false
+ChatGPT|chatgpt.exe|1200|0|true|false|false
+Brave Browser|brave.exe|1800|0|true|false|false
+Spotify|spotify.exe|1800|4|true|false|false
+Capcut|capcut.exe|3600|0|true|false|false
+VLC Player|vlc.exe|1800|0|true|false|false

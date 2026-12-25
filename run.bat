@@ -35,7 +35,7 @@ if not exist data (
 )
 
 echo Compiling FocusBuddy...
-javac -encoding UTF-8 -d out src\*.java
+javac -encoding UTF-8 -d out src\*.java src\com\focusbuddy\voice\*.java
 if errorlevel 1 (
     echo.
     echo Compilation failed. See the errors above.

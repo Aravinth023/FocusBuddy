@@ -5,14 +5,9 @@ import javax.swing.UIManager;
 
 /**
  * Application entry point for FocusBuddy.
- *
- * Responsibilities:
- *   - Ensure data/ directory exists
- *   - Configure Look and Feel with dark theme and pink accents
- *   - Construct and link manager components
- *   - Show GUI and desktop cat companion
- *   - Register clean shutdown hook for process cleanup and data persistence
+
  */
+
 public class FocusBuddy {
 
     public static void main(String[] args) {

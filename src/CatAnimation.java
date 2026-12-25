@@ -38,14 +38,14 @@ public class CatAnimation {
     }
 
     // Pink Cat Color Palette
-    private static final Color BODY_COLOR = new Color(255, 175, 200);
+    private static final Color BODY_COLOR = new Color(239, 80, 132);
     private static final Color BELLY_COLOR = new Color(255, 235, 243);
     private static final Color OUTLINE_COLOR = new Color(75, 45, 55);
     private static final Color NOSE_COLOR = new Color(230, 80, 115);
     private static final Color EAR_INNER = new Color(255, 140, 170);
     private static final Color BLUSH_COLOR = new Color(255, 120, 155, 130);
     private static final Color LAPTOP_COLOR = new Color(180, 185, 195);
-    private static final Color LAPTOP_SCREEN = new Color(120, 200, 255);
+    private static final Color LAPTOP_SCREEN = new Color(11, 128, 207);
 
     private CatState state = CatState.WALK;
     private CatState stateBeforeTemporary = CatState.WALK;
@@ -134,6 +134,7 @@ public class CatAnimation {
         if (temporaryActive) {
             return;
         }
+        lastActivityTime = System.currentTimeMillis();
         applyState(newState);
     }
 
@@ -151,7 +152,7 @@ public class CatAnimation {
     public void notifyUserActivity() {
         lastActivityTime = System.currentTimeMillis();
         if (state == CatState.SLEEP && !temporaryActive) {
-            applyState(CatState.IDLE);
+            applyState(CatState.WALK);
         }
     }
 
@@ -268,9 +269,12 @@ public class CatAnimation {
         }
         frame = (frame + 1) % 4;
 
-        // Inactivity detection: sleep after 60s of no activity
-        if (!temporaryActive && state != CatState.SLEEP) {
-            if (System.currentTimeMillis() - lastActivityTime > 60000) {
+        // Inactivity detection: sleep after 180s of true inactivity,
+        // and never sleep while actively working or during critical/voice states
+        if (!temporaryActive && state != CatState.SLEEP && state != CatState.TYPE && state != CatState.THINK
+                && state != CatState.KICK && state != CatState.ANGRY
+                && state != CatState.LISTENING && state != CatState.SPEAKING) {
+            if (System.currentTimeMillis() - lastActivityTime > 180000) {
                 applyState(CatState.SLEEP);
             }
         }
@@ -308,7 +312,7 @@ public class CatAnimation {
         int bodyBob = walking && (legPhase % 2 == 0) ? -2 : 0;
         if (state == CatState.HAPPY) {
             bodyBob = (frame % 2 == 0) ? -4 : 0;
-        } else if (state == CatState.IDLE) {
+        } else if (state == CatState.IDLE || state == CatState.LISTENING || state == CatState.SPEAKING) {
             bodyBob = (frame % 2 == 0) ? -1 : 0;
         }
 
@@ -457,6 +461,12 @@ public class CatAnimation {
         g2.setStroke(new BasicStroke(1.4f));
         if (state == CatState.HAPPY) {
             g2.drawArc(-6, headY + 15, 12, 7, 200, 140);
+        } else if (state == CatState.SPEAKING) {
+            int mouthH = (frame % 2 == 0) ? 5 : 2;
+            g2.setColor(NOSE_COLOR);
+            g2.fillOval(-3, headY + 16, 6, mouthH);
+            g2.setColor(OUTLINE_COLOR);
+            g2.drawOval(-3, headY + 16, 6, mouthH);
         } else if (angryFace) {
             g2.drawLine(-4, headY + 19, 4, headY + 19);
         } else if (state != CatState.SLEEP) {
@@ -528,6 +538,15 @@ public class CatAnimation {
             g2.drawString("z", w / 2 + 14, h / 2 - 20 - zOffset);
             g2.setFont(new Font("SansSerif", Font.BOLD, 14));
             g2.drawString("Z", w / 2 + 22, h / 2 - 28 - zOffset);
+        }
+
+        if (state == CatState.LISTENING) {
+            // Soft pink listening wave arcs near the cat's right ear
+            g2.setColor(new Color(240, 98, 146, 220));
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int pulse = (frame % 2 == 0) ? 0 : 2;
+            g2.drawArc(w / 2 + 12, h / 2 - 26 - pulse, 10, 16, -50, 100);
+            g2.drawArc(w / 2 + 16, h / 2 - 29 - pulse, 14, 22, -50, 100);
         }
 
         // Target Indicator Notification
